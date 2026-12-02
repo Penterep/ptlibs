@@ -113,6 +113,85 @@ class PtJsonLib:
                 parent = node_object
         return new_nodes
 
+    def parse_paths2nodes(self, path_list: list, known_nodes: list = None) -> list[dict]:
+        """Parse several filesystem paths into one nested resource tree.
+
+        Each path is split by ``parse_path2nodes``. A folder that already exists
+        under the same parent is reused, so shared prefixes stay one chain.
+        The returned list is ``known_nodes`` plus every node created here.
+        """
+        known_nodes = known_nodes or []
+        assert isinstance(known_nodes, list)
+        for path in path_list:
+            known_nodes.extend(self.parse_path2nodes(path, known_nodes))
+        return known_nodes
+
+    def parse_path2nodes(self, path: str, known_nodes: list = None) -> list[dict]:
+        """Split one absolute path into nested ``resource`` nodes.
+
+        ``/admin/hosts.php`` becomes ``/``, then ``admin``, then ``hosts.php``.
+        The root node has ``parent`` null and ``parentType`` ``resources``.
+        Every deeper node points at its parent and carries only ``properties.name``.
+        The same folder name at two depths stays two nodes, so
+        ``/test/test/test.txt`` is ``/``, ``test``, ``test``, ``test.txt``.
+        Nodes already stored under the same parent are not created again.
+        Only the newly created nodes are returned.
+        """
+        new_nodes: list[dict] = []
+        known_nodes = known_nodes or []
+        assert isinstance(known_nodes, list)
+
+        def place(name: str, parent, parent_type) -> str:
+            ident = self._existing_path_node(parent, name, known_nodes)
+            if ident is None:
+                ident = self._existing_path_node(parent, name, new_nodes)
+            if ident:
+                return ident
+            node = {
+                "type": "resource",
+                "key": self.create_guid(),
+                "parent": parent,
+                "parentType": parent_type,
+                "properties": {"name": name},
+                "vulnerabilities": [],
+            }
+            new_nodes.append(node)
+            return node["key"]
+
+        parent = place("/", None, "resources")
+        for segment in self.get_path_segments(path):
+            parent = place(segment, parent, None)
+        return new_nodes
+
+    def get_path_segments(self, path: str) -> list[str]:
+        """Return the folder and file names under ``/``.
+
+        Empty parts and ``.`` are dropped. ``..`` steps back to the parent
+        segment. A repeated name is kept, because ``/test/test`` is two folders.
+        """
+        parts: list[str] = []
+        for segment in str(path or "").replace("\\", "/").split("/"):
+            if segment in ("", "."):
+                continue
+            if segment == "..":
+                if parts:
+                    parts.pop()
+                continue
+            parts.append(segment)
+        return parts
+
+    def _existing_path_node(self, parent, name: str, nodes: list) -> str | None:
+        """Return the key of a resource that already has this parent and name."""
+        for node in nodes:
+            if node.get("type") != "resource":
+                continue
+            if node.get("parent") != parent:
+                continue
+            if (node.get("properties") or {}).get("name") != name:
+                continue
+            return node.get("key")
+        return None
+
     def get_base_url(self, url: str) -> str:
         """Returns base url"""
         schema_separator = "://"
