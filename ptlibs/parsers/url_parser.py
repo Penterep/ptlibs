@@ -359,7 +359,7 @@ class UrlParser():
                 "name": param.name,
                 "webInputType": self.get_input_type(param.value, param.name, param.form_type, param.default_type),
                 "is_required": param.required,
-                "webActionRequest": create_request(param),
+                "webInputRequest": create_request(param),
             }
             nodes.append(self.ptjsonlib.create_node_object("webInput", None, action_node["key"], input_properties))
         return nodes
